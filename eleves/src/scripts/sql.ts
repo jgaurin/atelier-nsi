@@ -69,13 +69,29 @@ export async function executerSQL(requete: string, base: string): Promise<Result
   }
 }
 
-export async function schemaBase(base: string): Promise<{ table: string; colonnes: string[] }[]> {
+export interface ColonneSchema {
+  nom: string;
+  type: string;
+  cle: boolean;
+  /** Table référencée si la colonne est une clé étrangère. */
+  ref: string | null;
+}
+
+/** Les tables de la base, dans l'ordre de création, avec leurs colonnes, clés primaires et clés étrangères. */
+export async function schemaBase(base: string): Promise<{ table: string; colonnes: ColonneSchema[] }[]> {
   const r = await executerSQL(
-    "SELECT m.name, group_concat(p.name || ' ' || p.type || CASE WHEN p.pk THEN ' (clé)' ELSE '' END, ', ') " +
-    "FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' GROUP BY m.name ORDER BY m.name;",
+    "SELECT m.name, p.name, p.type, p.pk, " +
+    "(SELECT f.\"table\" FROM pragma_foreign_key_list(m.name) f WHERE f.\"from\" = p.name) " +
+    "FROM sqlite_master m JOIN pragma_table_info(m.name) p " +
+    "WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.rowid, p.cid;",
     base,
   );
-  return (r.tables[0]?.lignes ?? []).map(([table, colonnes]) => ({ table: String(table), colonnes: String(colonnes).split(", ") }));
+  const tables: { table: string; colonnes: ColonneSchema[] }[] = [];
+  for (const [table, nom, type, pk, ref] of r.tables[0]?.lignes ?? []) {
+    if (tables.at(-1)?.table !== String(table)) tables.push({ table: String(table), colonnes: [] });
+    tables.at(-1)!.colonnes.push({ nom: String(nom), type: String(type), cle: Number(pk) > 0, ref: ref == null ? null : String(ref) });
+  }
+  return tables;
 }
 
 function normaliser(v: unknown): string {

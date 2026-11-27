@@ -542,6 +542,43 @@ function exercicePython(ctx: Contexte) {
 }
 
 /* SQL ----------------------------------------------------------------- */
+const TYPES_SQL: Record<string, string> = { INTEGER: "entier", REAL: "réel", TEXT: "texte" };
+
+/** Remplit le panneau du schéma quand il devient visible (l'exercice peut être replié au chargement). */
+function afficherSchema(panneau: HTMLElement, base: string) {
+  const remplir = async () => {
+    const tables = await schemaBase(base);
+    panneau.querySelector(".note")?.remove();
+    // Notation du cours et des sujets de bac : eleve(id_eleve, nom, …, #id_classe).
+    panneau.append(
+      el("ul", { class: "schema-tables" }, ...tables.map((t) => {
+        const colonnes: Node[] = [];
+        t.colonnes.forEach((c, i) => {
+          if (i > 0) colonnes.push(document.createTextNode(", "));
+          const type = TYPES_SQL[c.type.toUpperCase()] ?? c.type.toLowerCase();
+          colonnes.push(el("span", {
+            class: c.cle ? "schema-cle" : c.ref ? "schema-ref" : "",
+            title: c.ref ? `clé étrangère vers ${c.ref} · ${type}` : c.cle ? `clé primaire · ${type}` : type,
+          }, (c.ref ? "#" : "") + c.nom));
+        });
+        return el("li", {}, el("span", { class: "schema-nom" }, t.table), "(", ...colonnes, ")");
+      })),
+      el("p", { class: "schema-legende" }, "Souligné : clé primaire. # : clé étrangère. Survole une colonne pour voir son type."),
+    );
+  };
+  if (typeof IntersectionObserver === "undefined") {
+    remplir();
+    return;
+  }
+  const guetteur = new IntersectionObserver((entrees) => {
+    if (entrees.some((e) => e.isIntersecting)) {
+      guetteur.disconnect();
+      remplir();
+    }
+  });
+  guetteur.observe(panneau);
+}
+
 function exerciceSQL(ctx: Contexte) {
   const zone = ctx.section.querySelector<HTMLElement>(".editeur-sql")!;
   const base = zone.dataset.base ?? "";
@@ -552,16 +589,16 @@ function exerciceSQL(ctx: Contexte) {
   let bilanRequete = "";
   ctx.aEssaye = () => essais > 0;
 
-  const schema = el("details", { class: "schema-base" }, el("summary", {}, `Voir les tables de la base « ${base} »`));
-  schema.addEventListener("toggle", async () => {
-    if (!schema.open || schema.dataset.charge) return;
-    schema.dataset.charge = "1";
-    const tables = await schemaBase(base);
-    schema.append(el("ul", {}, ...tables.map((t) => el("li", {}, el("strong", {}, t.table), ` (${t.colonnes.join(", ")})`))));
-  });
-  zone.before(schema);
+  // Le schéma de la base reste affiché juste au-dessus de l'éditeur, comme quand on travaille.
+  const schema = el("aside", { class: "schema-base", "aria-label": `Schéma de la base ${base}` },
+    el("p", { class: "schema-titre" }, `Base « ${base} »`),
+    el("p", { class: "note" }, el("span", { class: "chargement" }, "Chargement du schéma…")));
+  const poste = el("div", { class: "sql-poste" });
+  zone.before(poste);
+  poste.append(zone, schema);
+  afficherSchema(schema, base);
   ctx.actions.after(resultat);
-  zone.after(el("p", { class: "editeur-aide" }, "Ctrl + Entrée pour exécuter · la base est remise à zéro à chaque exécution."));
+  poste.after(el("p", { class: "editeur-aide" }, "Ctrl + Entrée pour exécuter · la base est remise à zéro à chaque exécution."));
 
   const lancer = bouton("▶ Exécuter la requête");
   ctx.actions.append(lancer);
